@@ -109,3 +109,56 @@ def test_save_profiles_dry_run_writes_nothing(monkeypatch, capsys):
     assert written == [] and "built 1 profiles" in capsys.readouterr().out
     cmi.save_profiles([{"member_id": "A"}])
     assert written == [[{"member_id": "A"}]]
+
+
+# --- vote filter (keep) ---------------------------------------------------------------
+
+DB_VOTES = [
+    {"member_id": "S1", "vote_id": "s1-118.2024", "vote": "Yea"},
+    {"member_id": "S1", "vote_id": "s2-118.2024", "vote": "Nay"},
+    {"member_id": "S1", "vote_id": "h3-117.2022", "vote": "Yea"},  # House vote, same id
+]
+EXTRA_VOTES = {"S1": [{"member_id": "S1", "vote_id": "s9-118.2024", "vote": "Nay"}]}
+
+
+def is_yea_record(v):
+    return v["vote"] == "Yea"
+
+
+@pytest.fixture
+def member_votes(monkeypatch):
+    class Collection:
+        def find(self, query):
+            return iter([d for d in DB_VOTES if d["member_id"] == query["member_id"]])
+
+    monkeypatch.setattr(cmi.db_utils, "get_collection", lambda name: Collection())
+
+
+def test_gather_without_keep_is_unchanged(member_votes):
+    assert cmi.gather_legislator_votes("S1", EXTRA_VOTES) == DB_VOTES + EXTRA_VOTES["S1"]
+    assert cmi.gather_legislator_votes("S1", EXTRA_VOTES, keep=None) == (
+        cmi.gather_legislator_votes("S1", EXTRA_VOTES)
+    )
+
+
+def test_gather_keep_filters_db_and_extra_votes_after_chamber(member_votes):
+    votes = cmi.gather_legislator_votes("S1", EXTRA_VOTES, chamber="senate", keep=is_yea_record)
+    assert [v["vote_id"] for v in votes] == ["s1-118.2024"]
+    votes = cmi.gather_legislator_votes("S1", EXTRA_VOTES, keep=is_yea_record)
+    assert [v["vote_id"] for v in votes] == ["s1-118.2024", "h3-117.2022"]
+
+
+def test_process_all_legislators_passes_keep_through(monkeypatch):
+    seen = []
+
+    class Members:
+        def find(self):
+            return iter([{"member_id": "S1", "name": "S1", "party": "D", "state": "VT"}])
+
+    monkeypatch.setattr(cmi.db_utils, "get_collection", lambda name: Members())
+    monkeypatch.setattr(cmi, "load_caucus_parties", lambda: {})
+    monkeypatch.setattr(
+        cmi, "gather_legislator_votes", lambda *args: seen.append(args) or []
+    )
+    cmi.process_all_legislators({}, "m", "spec", chamber="senate", keep=is_yea_record)
+    assert seen == [("S1", None, True, "senate", is_yea_record)]

@@ -656,12 +656,13 @@ def build_institutional_stats(institutional_scores, member_id):
 
 
 def gather_legislator_votes(
-    member_id, extra_votes_by_member=None, include_db_votes=True, chamber=None
+    member_id, extra_votes_by_member=None, include_db_votes=True, chamber=None, keep=None
 ):
     """
     A legislator's vote records: member_votes docs, plus any extra in-memory records.
     With `chamber`, only roll calls in that chamber: a senator who served in the House keeps
     one member_id for both, so their House votes would otherwise count toward the Senate.
+    With `keep` (vote record -> bool), only the records it accepts (e.g. Yea votes only).
     """
     votes = (
         list(db_utils.get_collection("member_votes").find({"member_id": member_id}))
@@ -673,6 +674,8 @@ def gather_legislator_votes(
     if chamber:
         code = CHAMBER_CODES[chamber]
         votes = [v for v in votes if str(v.get("vote_id", "")).startswith(code)]
+    if keep:
+        votes = [v for v in votes if keep(v)]
     return votes
 
 
@@ -689,6 +692,7 @@ def process_all_legislators(
     extra_votes_by_member=None,
     include_db_votes=True,
     party_means=None,
+    keep=None,
 ):
     """
     Process ideology scores for all legislators.
@@ -699,6 +703,7 @@ def process_all_legislators(
     contest_weights (vote_id -> contest weight) enables the agreement index.
     party_means (from load_party_vote_means) enables party-relative scores; run
     apply_party_relative on the result before Bayesian weighting.
+    keep (vote record -> bool) limits every member's votes to the records it accepts.
     """
 
     # If schema not specified, use latest version
@@ -727,7 +732,7 @@ def process_all_legislators(
         )
         # get legislator votes from member_votes collection
         legislator_votes = gather_legislator_votes(
-            legislator_data["member_id"], extra_votes_by_member, include_db_votes, chamber
+            legislator_data["member_id"], extra_votes_by_member, include_db_votes, chamber, keep
         )
 
         profile = create_legislator_profile(
