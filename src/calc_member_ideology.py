@@ -252,6 +252,26 @@ def load_party_vote_means(congress=None, chamber=None, vote_ids=None, caucus_par
     return means
 
 
+def load_vote_context(congress=None, chamber=None, extra_vote_ids=(), include_passage=True):
+    """
+    (contest_weights, party_means) for the passage roll calls `rollcall_query` selects (unless
+    include_passage=False) plus exactly the `extra_vote_ids` roll calls (amendment votes).
+    """
+    caucus_parties = load_caucus_parties()
+    contest_weights, party_means = {}, {}
+    if extra_vote_ids:
+        contest_weights.update(load_contest_weights(vote_ids=extra_vote_ids))
+        party_means.update(
+            load_party_vote_means(vote_ids=extra_vote_ids, caucus_parties=caucus_parties)
+        )
+    if include_passage:
+        contest_weights.update(load_contest_weights(congress, chamber))
+        party_means.update(
+            load_party_vote_means(congress, chamber, caucus_parties=caucus_parties)
+        )
+    return contest_weights, party_means
+
+
 def check_inputs(model, schema, congress, chamber, bill_type):
     if congress and congress < 113:
         raise ValueError(f"Congress must be at least 113, not {congress}")
@@ -1237,6 +1257,21 @@ def apply_agreement(profiles):
     return profiles
 
 
+def finalize_profiles(profiles, party_relative=True):
+    """
+    Everything after process_all_legislators: party-relative scores (needs party_means),
+    Bayesian weighting (institutional is already computed over all roll calls), within-party
+    z-scores, rankings, then the agreement index.
+    """
+    if party_relative:
+        profiles = apply_party_relative(profiles)
+    profiles = apply_bayesian_weighting(profiles)
+    profiles = apply_bayesian_weighting(profiles, "axes", skip={INSTITUTIONAL})
+    profiles = add_within_party_z(profiles)
+    profiles = generate_rankings(profiles)
+    return apply_agreement(profiles)
+
+
 def write_profiles_to_db(profiles):
     """Write legislator profiles to MongoDB collection."""
     count = 0
@@ -1328,10 +1363,8 @@ if __name__ == "__main__":
             args.congress, args.chamber
         )
 
-        # Contest weight of every passage roll call (for the agreement index)
-        contest_weights = load_contest_weights(args.congress, args.chamber)
-        # Each caucus's average vote on every passage roll call (for party-relative scores)
-        party_means = load_party_vote_means(args.congress, args.chamber)
+        # Contest weights (agreement index) and caucus means (party-relative scores)
+        contest_weights, party_means = load_vote_context(args.congress, args.chamber)
 
         # Process all legislators
         profiles = process_all_legislators(
@@ -1347,23 +1380,7 @@ if __name__ == "__main__":
             party_means=party_means,
         )
 
-        # Compare each member with their own caucus on the same roll calls
-        profiles = apply_party_relative(profiles)
-
-        # Apply Bayesian weighting (institutional is already computed over all roll calls)
-        profiles = apply_bayesian_weighting(profiles)
-        profiles = apply_bayesian_weighting(profiles, "axes", skip={INSTITUTIONAL})
-
-        # Compare members to their own party
-        profiles = add_within_party_z(profiles)
-
-        # Create rankings for each category and axis
-        profiles = generate_rankings(profiles)
-
-        # Contested-vote agreement index, added next to the existing scores
-        profiles = apply_agreement(profiles)
-
-        # Write profiles
+        profiles = finalize_profiles(profiles)
         write_profiles_to_db(profiles)
     else:
         print(

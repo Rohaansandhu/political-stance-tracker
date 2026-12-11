@@ -119,8 +119,9 @@ def build_amendment_votes_by_member(amendment_ids, id_map=None):
 
 def build_profiles(args):
     """Compute the profiles for one spec. Returns (spec_hash, profiles)."""
+    amendment_schema = args.amendment_schema or AMENDMENT_SCHEMA_VERSION
     amendment_analyses = load_amendment_analyses(
-        args.model, args.amendment_schema, args.congress, args.bill_type
+        args.model, amendment_schema, args.congress, args.bill_type
     )
     if not amendment_analyses:
         raise SystemExit("No substantive amendment analyses found for these filters")
@@ -145,18 +146,15 @@ def build_profiles(args):
 
     extra_votes = build_amendment_votes_by_member(amendment_analyses)
 
-    # Contest weights for the agreement index: amendment roll calls count like passage ones
+    # Amendment roll calls count toward agreement and party means like passage ones
     amendment_vote_ids = {r["vote_id"] for votes in extra_votes.values() for r in votes}
-    contest_weights = cmi.load_contest_weights(vote_ids=amendment_vote_ids)
-    party_means = cmi.load_party_vote_means(vote_ids=amendment_vote_ids)
-    if include_db_votes:
-        contest_weights.update(cmi.load_contest_weights(args.congress, args.chamber))
-        party_means.update(cmi.load_party_vote_means(args.congress, args.chamber))
+    contest_weights, party_means = cmi.load_vote_context(
+        args.congress, args.chamber, amendment_vote_ids, include_passage=include_db_votes
+    )
 
     base_spec_hash = cmi.get_spec_hash(
         args.model, args.schema, args.congress, args.chamber, args.bill_type, args.axis_schema
     )
-    amendment_schema = args.amendment_schema or AMENDMENT_SCHEMA_VERSION
     spec_hash = get_amendment_spec_hash(base_spec_hash, amendment_schema, args.votes)
     print(f"spec_hash: {spec_hash}")
 
@@ -175,13 +173,7 @@ def build_profiles(args):
         include_db_votes=include_db_votes,
         party_means=party_means,
     )
-    profiles = cmi.apply_party_relative(profiles)
-
-    profiles = cmi.apply_bayesian_weighting(profiles)
-    profiles = cmi.apply_bayesian_weighting(profiles, "axes", skip={cmi.INSTITUTIONAL})
-    profiles = cmi.add_within_party_z(profiles)
-    profiles = cmi.generate_rankings(profiles)
-    profiles = cmi.apply_agreement(profiles)
+    profiles = cmi.finalize_profiles(profiles)
 
     for profile in profiles:
         profile["amendment_schema_version"] = amendment_schema
