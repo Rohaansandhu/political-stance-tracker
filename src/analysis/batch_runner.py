@@ -295,8 +295,8 @@ def submit_requests(spec, requests, attempt, args):
         path.write_text("".join(json.dumps(r) + "\n" for r in chunk))
 
         with open(path, "rb") as f:
-            input_file = llm_common.client.files.create(file=f, purpose="batch")
-        batch = llm_common.client.batches.create(
+            input_file = llm_common.get_client().files.create(file=f, purpose="batch")
+        batch = llm_common.get_client().batches.create(
             input_file_id=input_file.id,
             endpoint=ENDPOINT,
             completion_window=COMPLETION_WINDOW,
@@ -339,7 +339,7 @@ def refresh_batches(spec):
     """Poll every uncollected batch of this pass and store its latest status."""
     docs = list(batches_collection().find({**pass_filter(spec), "collected": False}))
     for doc in docs:
-        batch = llm_common.client.batches.retrieve(doc["batch_id"])
+        batch = llm_common.get_client().batches.retrieve(doc["batch_id"])
         counts = batch.request_counts
         update = {
             "status": batch.status,
@@ -370,7 +370,7 @@ def cancel(spec, args):
     if not docs:
         print("No open batches.")
     for doc in docs:
-        batch = llm_common.client.batches.cancel(doc["batch_id"])
+        batch = llm_common.get_client().batches.cancel(doc["batch_id"])
         batches_collection().update_one({"batch_id": doc["batch_id"]}, {"$set": {"status": batch.status}})
         print(f"{doc['batch_id']}: {batch.status}")
 
@@ -378,7 +378,7 @@ def cancel(spec, args):
 def read_jsonl(file_id):
     if not file_id:
         return []
-    text = llm_common.client.files.content(file_id).text
+    text = llm_common.get_client().files.content(file_id).text
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 

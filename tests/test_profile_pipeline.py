@@ -1,5 +1,7 @@
 """Tests for the shared profile pipeline helpers in calc_member_ideology."""
 
+import argparse
+
 import pytest
 
 import calc_member_ideology as cmi
@@ -88,3 +90,22 @@ def test_finalize_profiles_can_skip_party_relative(recorded_steps):
     result = cmi.finalize_profiles([], party_relative=False)
     assert "apply_party_relative" not in result
     assert result[-1] == "apply_agreement"
+
+
+def test_spec_args_shared_by_profile_scripts():
+    args = cmi.add_spec_args(argparse.ArgumentParser()).parse_args(
+        ["--model", "m", "--chamber", "house", "--bill_type", "hr", "s", "--dry_run"]
+    )
+    assert (args.model, args.chamber, args.bill_type, args.dry_run) == (
+        "m", "house", ["hr", "s"], True
+    )
+    assert (args.schema, args.axis_schema, args.congress) == (None, None, None)
+
+
+def test_save_profiles_dry_run_writes_nothing(monkeypatch, capsys):
+    written = []
+    monkeypatch.setattr(cmi, "write_profiles_to_db", written.append)
+    cmi.save_profiles([{"member_id": "A"}], dry_run=True)
+    assert written == [] and "built 1 profiles" in capsys.readouterr().out
+    cmi.save_profiles([{"member_id": "A"}])
+    assert written == [[{"member_id": "A"}]]

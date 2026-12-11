@@ -182,18 +182,14 @@ def build_profiles(args):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    parser = cmi.add_spec_args(
+        argparse.ArgumentParser(
+            description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        )
     )
-    parser.add_argument("--model", required=True, help="Model of the analyses to use")
-    parser.add_argument("--schema", type=int, help="Category schema version (default: latest)")
-    parser.add_argument("--axis_schema", type=int, help="Axis schema version (default: latest)")
     parser.add_argument(
         "--amendment_schema", type=int, help="Amendment schema version (default: latest)"
     )
-    parser.add_argument("--congress", type=int, help="Only this congress")
-    parser.add_argument("--chamber", help="house or senate")
-    parser.add_argument("--bill_type", nargs="+", help="Parent bill type(s) to use")
     parser.add_argument(
         "--votes",
         required=True,
@@ -209,4 +205,4 @@ if __name__ == "__main__":
         cli_args.model, cli_args.schema, cli_args.congress, cli_args.chamber, cli_args.bill_type
     )
     _, built_profiles = build_profiles(cli_args)
-    cmi.write_profiles_to_db(built_profiles)
+    cmi.save_profiles(built_profiles, cli_args.dry_run)

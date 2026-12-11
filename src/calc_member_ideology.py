@@ -1297,38 +1297,34 @@ def write_profiles_to_db(profiles):
     print(f"Updated profile for {count} members")
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    # REQUIRED ARGUMENT
+def add_spec_args(parser):
+    """The spec filters every profile script takes, plus --dry_run."""
     parser.add_argument(
         "--model",
         required=True,
-        help="Specify the model of the analyses to use (e.g., 'gemini-2.5-flash-lite')",
+        help="Model of the analyses to use (e.g., 'gemini-2.5-flash-lite')",
     )
+    parser.add_argument("--schema", type=int, help="Category schema version (default: latest)")
+    parser.add_argument("--axis_schema", type=int, help="Axis schema version (default: latest)")
+    parser.add_argument("--congress", type=int, help="Only this congress (default: all)")
+    parser.add_argument("--chamber", help="house or senate (default: both)")
+    parser.add_argument("--bill_type", nargs="+", help="Bill type(s) to use (default: all)")
     parser.add_argument(
-        "--schema",
-        type=int,
-        help="Optionally specify schema version (defaults to latest)",
+        "--dry_run", action="store_true", help="Build the profiles but don't write them"
     )
-    parser.add_argument(
-        "--axis_schema",
-        type=int,
-        help="Optionally specify axis schema version (defaults to latest)",
-    )
-    # Optional paramaters
-    parser.add_argument(
-        "--congress",
-        type=int,
-        help="Pass a specific congress to generate plots for (defaults to all data)",
-    )
-    parser.add_argument(
-        "--chamber", help="Specify the chamber of the analyses to use (house, senate)"
-    )
-    parser.add_argument(
-        "--bill_type", nargs="+", help="Specify the bill type(s) to use "
-    )
+    return parser
 
-    args = parser.parse_args()
+
+def save_profiles(profiles, dry_run=False):
+    """Write profiles to the db, or with dry_run just report how many were built."""
+    if dry_run:
+        print(f"Dry run: built {len(profiles)} profiles, nothing written")
+    else:
+        write_profiles_to_db(profiles)
+
+
+if __name__ == "__main__":
+    args = add_spec_args(argparse.ArgumentParser()).parse_args()
 
     # Check inputs
     check_inputs(args.model, args.schema, args.congress, args.chamber, args.bill_type)
@@ -1381,7 +1377,7 @@ if __name__ == "__main__":
         )
 
         profiles = finalize_profiles(profiles)
-        write_profiles_to_db(profiles)
+        save_profiles(profiles, args.dry_run)
     else:
         print(
             f"No analyses were found for model: {args.model} with schema version: {args.schema if args.schema else 'latest'}"

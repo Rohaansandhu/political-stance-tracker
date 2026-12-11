@@ -1,6 +1,7 @@
 """Shared LLM plumbing for the bill category and bill axis analysis clients."""
 
 import os
+from functools import lru_cache
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -20,31 +21,28 @@ MAX_BILL_CHARS = 64000
 # LLM_STRUCTURED_OUTPUTS=0 to turn them off for a model that doesn't support them.
 STRUCTURED_OUTPUTS = CLIENT == "openai" and os.getenv("LLM_STRUCTURED_OUTPUTS", "1") != "0"
 
-# Initialize client once when module is imported
-if CLIENT == "openrouter":
-    client = OpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-    )
-elif CLIENT == "gemini":
-    client = OpenAI(
-        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-        api_key=os.getenv("GEMINI_API_KEY"),
-    )
-elif CLIENT == "cerebras":
-    client = OpenAI(
-        base_url="https://api.cerebras.ai/v1",
-        api_key=os.environ.get("CEREBRAS_API_KEY"),
-    )
-elif CLIENT == "openai":
-    client = OpenAI(
-        api_key=os.getenv("OPENAI_API_KEY"),
-    )
-else:
-    raise ValueError(
-        f"Unsupported or missing CLIENT env variable: {CLIENT!r}. "
-        "Set CLIENT to one of: openrouter, gemini, cerebras, openai."
-    )
+# CLIENT -> (base_url, API key env variable); None means OpenAI's default endpoint
+PROVIDERS = {
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY"),
+    "cerebras": ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY"),
+    "openai": (None, "OPENAI_API_KEY"),
+}
+
+
+@lru_cache(maxsize=None)
+def get_client():
+    """
+    The API client for CLIENT, built on first use so that importing analysis code (to score
+    or test) doesn't need an API key.
+    """
+    if CLIENT not in PROVIDERS:
+        raise ValueError(
+            f"Unsupported or missing CLIENT env variable: {CLIENT!r}. "
+            "Set CLIENT to one of: openrouter, gemini, cerebras, openai."
+        )
+    base_url, key_var = PROVIDERS[CLIENT]
+    return OpenAI(base_url=base_url, api_key=os.getenv(key_var))
 
 
 def is_truncated(bill_text):
@@ -96,7 +94,7 @@ def is_context_length_error(error):
 def complete(model, messages, response_format=None):
     """One chat completion. Returns the response text (empty if the model returned none)."""
     kwargs = {"response_format": response_format} if response_format else {}
-    completion = client.chat.completions.create(model=model, messages=messages, **kwargs)
+    completion = get_client().chat.completions.create(model=model, messages=messages, **kwargs)
     return (completion.choices[0].message.content or "").strip()
 
 

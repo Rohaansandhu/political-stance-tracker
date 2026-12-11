@@ -1,18 +1,13 @@
 """Tests for the amendment pipeline (get_amendments.py, amendment_analysis_client.py)."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
 
-# llm_common builds an API client at import time
-os.environ.setdefault("CLIENT", "openai")
-os.environ.setdefault("OPENAI_API_KEY", "test")
-
-import analysis.amendment_analysis_client as amd_client  # noqa: E402
-import analysis.batch_runner as batch_runner  # noqa: E402
-from get_amendments import (  # noqa: E402
+import analysis.amendment_analysis_client as amd_client
+import analysis.batch_runner as batch_runner
+from get_amendments import (
     build_amendment_id,
     build_vote_id,
     extract_vote_ids,
@@ -20,7 +15,7 @@ from get_amendments import (  # noqa: E402
     match_votes,
     sponsor_matches,
 )
-from utils.vote_utils import build_bill_id  # noqa: E402
+from utils.vote_utils import build_bill_id
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
